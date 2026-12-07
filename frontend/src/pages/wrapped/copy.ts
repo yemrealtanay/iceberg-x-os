@@ -46,7 +46,7 @@ export function buildSlides(data: CubeWrappedData): SlideModel[] {
     ...cards.map((card, i) => ({ kind: 'card' as const, card, theme: CARD_THEMES[i % CARD_THEMES.length], chapter: CHAPTERS[card.id] })),
     ...(data.archetype ? [{ kind: 'archetype' as const, theme: 'ink' as Theme, chapter: 'Your people' }] : []),
     { kind: 'summary', theme: 'white', chapter: 'Recap', cards: summaryCards(cards) },
-    { kind: 'outro', theme: 'magenta', chapter: 'Thank you' },
+    { kind: 'outro', theme: 'magenta', chapter: 'Well done' },
   ];
   // Two slides in a row never share a colour.
   for (let i = 1; i < slides.length; i++) {

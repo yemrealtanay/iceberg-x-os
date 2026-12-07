@@ -41,7 +41,7 @@ function tickerWord(slide: SlideModel, data: CubeWrappedData): string {
     case 'card': return TICKER[slide.card.id];
     case 'archetype': return data.archetype?.label ?? 'Your people';
     case 'summary': return 'Recap';
-    case 'outro': return 'See you at demo day';
+    case 'outro': return 'Good job';
   }
 }
 
@@ -131,10 +131,10 @@ function Body({ slide, data }: { slide: SlideModel; data: CubeWrappedData }) {
         <div className="ixw-intro ixw-outro">
           <img className="ixw-outro-mark ixw-slam" style={d(1)} src="/images/brand/iceberg-x-mark-light.svg" alt="" />
           <h1 className="ixw-shout">
-            <span className="ixw-reveal" style={d(2)}><i>Thank you</i></span>
-            <span className="ixw-reveal" style={d(3)}><i>for your <em>{year}</em></i></span>
+            <span className="ixw-reveal" style={d(2)}><i>Good job,</i></span>
+            <span className="ixw-reveal" style={d(3)}><i><em>{cube.first_name}.</em></i></span>
           </h1>
-          <p className="ixw-lead ixw-rise" style={d(4)}>Most of an iceberg is below the waterline. So was most of your work. We saw it.</p>
+          <p className="ixw-lead ixw-rise" style={d(4)}>Most of an iceberg is below the waterline. So was most of your {year}. We saw every bit of it, and we’re proud of you.</p>
         </div>
       );
   }
