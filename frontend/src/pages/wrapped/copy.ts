@@ -81,7 +81,7 @@ export const TICKER: Record<WrappedCardId, string> = {
   missions: 'Missions',
   level: 'Level up',
   shipped: 'Shipped',
-  demo_days: 'Demo day',
+  demo_days: 'On stage',
   badges: 'Badges',
   quests: 'Quests',
   mvcubes: 'MVCubes',
@@ -127,12 +127,12 @@ export function cardCopy(card: WrappedCard): CardCopy {
       };
     case 'demo_days':
       return {
-        kicker: 'On stage at',
+        kicker: 'You took the stage at',
         value: num(v),
         numeric: true,
         label: plural(v, 'demo day'),
-        note: m.presented ? `You presented at ${m.presented === v ? (v === 1 ? 'it' : 'every one') : `${m.presented} of them`}.` : 'Your team showed what you built.',
-        short: plural(v, 'demo day'),
+        note: m.presentations > v ? `${m.presentations} presentations in all.` : 'Presenting what your team built.',
+        short: `${plural(v, 'demo day')} on stage`,
       };
     case 'badges': {
       const rarest = m.rarest as { name: string; rarity: string } | null;

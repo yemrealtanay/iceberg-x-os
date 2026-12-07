@@ -190,13 +190,11 @@ export async function buildCubeWrapped(cubeNumber: string, year: number, now = n
   }
   for (const role of roleByMission.values()) roles.set(role, (roles.get(role) ?? 0) + 1);
 
-  const teamIds = memberships.map(m => m.team?.id).filter((id): id is string => !!id);
-  const demoDays = await prisma.demoDayPresentation.findMany({
-    where: {
-      demo_day: { date: inYear },
-      OR: [{ presenter_id: userId }, ...(teamIds.length ? [{ team_id: { in: teamIds } }] : [])],
-    },
-    select: { demo_day_id: true, presenter_id: true },
+  // Demo day attendance is not recorded anywhere, so the card counts only the
+  // demo days the Cube presented at themselves, not their team's other talks.
+  const presentations = await prisma.demoDayPresentation.findMany({
+    where: { presenter_id: userId, demo_day: { date: inYear } },
+    select: { demo_day_id: true },
   });
 
   const cards: WrappedCard[] = [];
@@ -221,8 +219,8 @@ export async function buildCubeWrapped(cubeNumber: string, year: number, now = n
   const internalTools = missionList.filter(m => m.decision === 'Keep_as_Internal_Tool').length;
   add('shipped', shipped, MINIMUMS.shipped, { internal_tools: internalTools });
 
-  add('demo_days', new Set(demoDays.map(d => d.demo_day_id)).size, MINIMUMS.demo_days, {
-    presented: new Set(demoDays.filter(d => d.presenter_id === userId).map(d => d.demo_day_id)).size,
+  add('demo_days', new Set(presentations.map(p => p.demo_day_id)).size, MINIMUMS.demo_days, {
+    presentations: presentations.length,
   });
 
   const rarest = [...badges].sort((a, b) =>
