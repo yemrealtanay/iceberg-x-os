@@ -57,7 +57,7 @@ function Body({ slide, data }: { slide: SlideModel; data: CubeWrappedData }) {
             <Avatar src={avatar} name={cube.name} />
           </div>
           <h1 className="ixw-shout">
-            <span className="ixw-reveal" style={d(2)}><i>{cube.first_name},</i></span>
+            <span className="ixw-reveal" style={{ ...d(2), fontSize: fitSize(`${cube.first_name},`, 150, 0.7) }}><i>{cube.first_name},</i></span>
             <span className="ixw-reveal" style={d(3)}><i>this was</i></span>
             <span className="ixw-reveal" style={d(4)}><i>your <em>{year}</em></i></span>
           </h1>
@@ -70,7 +70,7 @@ function Body({ slide, data }: { slide: SlideModel; data: CubeWrappedData }) {
       return (
         <div className="ixw-stat">
           <p className="ixw-kicker ixw-rise" style={d(1)}>{cube.iceberger_this_year ? 'This year you became an' : 'Right now you are a'}</p>
-          <p className="ixw-word ixw-slam" style={d(2)} data-v={cube.level}>{cube.level}</p>
+          <p className="ixw-word ixw-slam" style={{ ...d(2), fontSize: wordSize(cube.level) }} data-v={cube.level}>{cube.level}</p>
           <p className="ixw-note ixw-rise" style={d(3)}>At Iceberg X since {memberSince(cube.member_since)}.</p>
           {cube.is_founding_cube && (
             <div className="ixw-pills" >
@@ -89,7 +89,7 @@ function Body({ slide, data }: { slide: SlideModel; data: CubeWrappedData }) {
       return (
         <div className="ixw-stat">
           <p className="ixw-kicker ixw-rise" style={d(1)}>{peer ? 'The other Cubes call you' : 'Your go-to role'}</p>
-          <p className="ixw-word ixw-slam" style={d(2)} data-v={a.label}>{a.label}</p>
+          <p className="ixw-word ixw-slam" style={{ ...d(2), fontSize: wordSize(a.label) }} data-v={a.label}>{a.label}</p>
           <p className="ixw-note ixw-rise" style={d(3)}>{peer ? RARITY_LINE[a.rarity] : (ROLE_LINE[a.key] ?? 'The role your teams counted on.')}</p>
           {peer && (
             <div className="ixw-pills">
@@ -104,7 +104,7 @@ function Body({ slide, data }: { slide: SlideModel; data: CubeWrappedData }) {
       return (
         <div className="ixw-summary">
           <h2 className="ixw-shout ixw-shout-sm">
-            <span className="ixw-reveal" style={d(1)}><i>{cube.first_name}’s</i></span>
+            <span className="ixw-reveal" style={{ ...d(1), fontSize: fitSize(`${cube.first_name}’s`, 104, 0.7) }}><i>{cube.first_name}’s</i></span>
             <span className="ixw-reveal" style={d(2)}><i><em>{year}</em> in a nutshell</i></span>
           </h2>
           <div className="ixw-grid">
@@ -132,7 +132,7 @@ function Body({ slide, data }: { slide: SlideModel; data: CubeWrappedData }) {
           <img className="ixw-outro-mark ixw-slam" style={d(1)} src="/images/brand/iceberg-x-mark-light.svg" alt="" />
           <h1 className="ixw-shout">
             <span className="ixw-reveal" style={d(2)}><i>Good job,</i></span>
-            <span className="ixw-reveal" style={d(3)}><i><em>{cube.first_name}.</em></i></span>
+            <span className="ixw-reveal" style={{ ...d(3), fontSize: fitSize(`${cube.first_name}.`, 150, 0.62) }}><i><em>{cube.first_name}.</em></i></span>
           </h1>
           <p className="ixw-lead ixw-rise" style={d(4)}>Most of an iceberg is below the waterline. So was most of your {year}. We saw every bit of it, and we’re proud of you.</p>
         </div>
@@ -147,7 +147,7 @@ function CardStat({ card }: { card: WrappedCard }) {
   return (
     <div className="ixw-stat">
       <p className="ixw-kicker ixw-rise" style={d(1)}>{copy.kicker}</p>
-      <p className={`${copy.numeric ? 'ixw-number' : 'ixw-word'} ixw-slam`} style={{ ...d(2), ...(copy.numeric ? { fontSize: numberSize(copy.value) } : {}) }} data-v={text}>{text}</p>
+      <p className={`${copy.numeric ? 'ixw-number' : 'ixw-word'} ixw-slam`} style={{ ...d(2), fontSize: copy.numeric ? numberSize(copy.value) : wordSize(copy.value) }} data-v={text}>{text}</p>
       <p className="ixw-label ixw-rise" style={d(3)}>{copy.label}</p>
       {copy.note && <p className="ixw-note ixw-rise" style={d(4)}>{copy.note}</p>}
       {copy.pills && (
@@ -172,6 +172,24 @@ function Avatar({ src, name }: { src: string | null; name: string }) {
 function numberSize(finalValue: string): number {
   const n = finalValue.length;
   return n <= 2 ? 520 : n === 3 ? 440 : n <= 5 ? 330 : 260;
+}
+
+/**
+ * Big words wrap between words but a single word cannot, so the longest word
+ * sets the size: "COMMUNICATOR" has to fit the 912px between the margins,
+ * outlined echo included. Uppercase Manrope 800 runs about 0.7em a letter.
+ */
+function wordSize(text: string): number {
+  const longest = Math.max(...text.split(/\s+/).map(w => w.length), 1);
+  return fitSize('x'.repeat(longest), 168, 0.7);
+}
+
+/**
+ * The largest size, up to `max`, at which `text` stays on one 860px line.
+ * `perLetter` is the average letter width in em for that type style.
+ */
+function fitSize(text: string, max: number, perLetter: number): number {
+  return Math.max(64, Math.min(max, Math.floor(860 / (Math.max(text.length, 1) * perLetter))));
 }
 
 /** Counts up to the value once the number has landed. */
