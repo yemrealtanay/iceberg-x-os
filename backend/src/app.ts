@@ -3,7 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import { APP_URL, IS_PROD, STORAGE_PATH } from './config/env';
 import router from './routes';
-import { wrappedPreviewHtml } from './services/wrappedPreview.service';
+import { profilePreviewHtml, wrappedPreviewHtml } from './services/linkPreview.service';
 
 const app = express();
 
@@ -67,17 +67,23 @@ app.get('/health', (req, res) => {
   res.json({ status: 'healthy', timestamp: new Date() });
 });
 
-// A shared Wrapped link gets the Cube's own title in link previews.
-app.get('/x/:cubeNumber/wrapped', async (req, res, next) => {
-  try {
-    const html = await wrappedPreviewHtml(path.join(frontendDistPath, 'index.html'), req.params.cubeNumber);
-    if (!html) return next();
-    res.setHeader('Cache-Control', 'no-cache');
-    return res.type('html').send(html);
-  } catch (error) {
-    return next();
-  }
-});
+// Shared profile and Wrapped links get the Cube's own title and URL in link previews.
+const linkPreviews = [
+  { path: '/x/:cubeNumber', build: profilePreviewHtml },
+  { path: '/x/:cubeNumber/wrapped', build: wrappedPreviewHtml },
+];
+for (const { path: route, build } of linkPreviews) {
+  app.get(route, async (req, res, next) => {
+    try {
+      const html = await build(path.join(frontendDistPath, 'index.html'), req.params.cubeNumber);
+      if (!html) return next();
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.type('html').send(html);
+    } catch (error) {
+      return next();
+    }
+  });
+}
 
 // SPA routing fallback for React router
 app.get('*', (req, res, next) => {
