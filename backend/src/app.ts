@@ -3,6 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import { APP_URL, IS_PROD, STORAGE_PATH } from './config/env';
 import router from './routes';
+import { wrappedPreviewHtml } from './services/wrappedPreview.service';
 
 const app = express();
 
@@ -64,6 +65,18 @@ app.use('/api', router);
 // Health check endpoint
 app.get('/health', (req, res) => {
   res.json({ status: 'healthy', timestamp: new Date() });
+});
+
+// A shared Wrapped link gets the Cube's own title in link previews.
+app.get('/x/:cubeNumber/wrapped', async (req, res, next) => {
+  try {
+    const html = await wrappedPreviewHtml(path.join(frontendDistPath, 'index.html'), req.params.cubeNumber);
+    if (!html) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.type('html').send(html);
+  } catch (error) {
+    return next();
+  }
 });
 
 // SPA routing fallback for React router

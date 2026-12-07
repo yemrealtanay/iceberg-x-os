@@ -146,6 +146,12 @@ export const PublicProfile: React.FC = () => {
             <i className="w-1.5 h-1.5 rounded-full bg-[#12A150] block"></i>
             Verified Profile
           </span>
+          <Link
+            to={`/x/${profile.cube_number}/wrapped`}
+            className="inline-flex items-center h-7 px-3 rounded-full bg-[#11151C] text-white text-xs font-bold hover:bg-black transition-colors"
+          >
+            {new Date().getFullYear()} Wrapped
+          </Link>
           <a
             href="https://x.iceberg-digital.co.uk/"
             target="_blank"
