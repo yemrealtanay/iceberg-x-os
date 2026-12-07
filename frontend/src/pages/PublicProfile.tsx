@@ -88,7 +88,8 @@ export const PublicProfile: React.FC = () => {
   const isAlumni = !!offboarding;
   const isAchievement = offboarding?.type === 'success' || offboarding?.type === 'achievement';
 
-  const profileUrl = window.location.href;
+  // Always the profile's own address: this page also opens from /verify/:certNo, and query strings or hashes don't belong in a shared link.
+  const profileUrl = `${window.location.origin}/x/${profile.cube_number}`;
   const name = profile.user?.name || `Cube #${profile.cube_number}`;
   const avatarUrl = getAssetUrl(profile.avatar_url || profile.user?.avatar_url);
   const mentorName = profile.assigned_mentor?.name || offboarding?.mentor_name || 'Iceberg Engineering Mentor';
