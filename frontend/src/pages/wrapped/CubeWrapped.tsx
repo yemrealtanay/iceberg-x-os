@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { api } from '../../utils/api';
+import { API_BASE, api } from '../../utils/api';
 import { SECONDS, buildSlides } from './copy';
 import type { CubeWrappedData } from './types';
 import { CANVAS, WrappedSlide } from './WrappedSlide';
@@ -126,6 +126,16 @@ function Viewer({ data, onVisibility }: { data: CubeWrappedData; onVisibility: (
     setNotice('Link copied');
   };
 
+  const storyImage = useStoryImage(data, last && !data.hidden);
+  const shareImage = async () => {
+    try {
+      const done = await storyImage.share();
+      if (done) setNotice('Tip: on Instagram, add a link sticker with your Wrapped’s address.');
+    } catch {
+      setNotice('Could not get the image. Try again in a moment.');
+    }
+  };
+
   const toggleHidden = async () => {
     try {
       const res = await api.patch<{ hidden: boolean }>(`/wrapped/${data.cube.cube_number}/visibility`, { hidden: !data.hidden });
@@ -166,14 +176,23 @@ function Viewer({ data, onVisibility }: { data: CubeWrappedData; onVisibility: (
         {last && (
           <div className="ixw-actions" onPointerDown={stop} onPointerUp={stop}>
             {notice && <p className="ixw-notice">{notice}</p>}
-            <div className="ixw-buttons">
-              <button onClick={replay}>Watch again</button>
-              {!data.hidden && (
-                <button className="ixw-primary" onClick={share}>
-                  Share
+            {data.hidden ? (
+              <div className="ixw-buttons">
+                <button onClick={replay}>Watch again</button>
+              </div>
+            ) : (
+              <>
+                <div className="ixw-buttons">
+                  <button className="ixw-primary" onClick={share}>
+                    Share link
+                  </button>
+                  <button onClick={shareImage}>{storyImage.canShareFiles ? 'Share image' : 'Save image'}</button>
+                </div>
+                <button className="ixw-link" onClick={replay}>
+                  Watch again
                 </button>
-              )}
-            </div>
+              </>
+            )}
             {data.can_manage && (
               <button className="ixw-link" onClick={toggleHidden}>
                 {data.hidden ? 'Make my Wrapped public' : 'Hide my Wrapped'}
@@ -187,6 +206,72 @@ function Viewer({ data, onVisibility }: { data: CubeWrappedData; onVisibility: (
       </FitStage>
     </div>
   );
+}
+
+/**
+ * The 1080×1920 story picture (backend story.png), fetched once the last slide
+ * is up. Phones that can share files open the share sheet with it, straight to
+ * Instagram or WhatsApp; everything else downloads it.
+ *
+ * Safari only opens the share sheet straight from a tap, so the picture is
+ * fetched ahead of the tap; a tap that had to wait for it may be refused, and
+ * the next one works.
+ */
+function useStoryImage(data: CubeWrappedData, enabled: boolean) {
+  const n = data.cube.cube_number;
+  const name = `iceberg-x-wrapped-${data.year}-cube-${n}.png`;
+  const pending = useRef<Promise<File> | null>(null);
+
+  const load = useCallback(() => {
+    pending.current ??= fetch(`${API_BASE}/wrapped/${encodeURIComponent(n)}/story.png?year=${data.year}`)
+      .then(res => {
+        if (!res.ok || res.headers.get('content-type') !== 'image/png') throw new Error('No image');
+        return res.blob();
+      })
+      .then(blob => new File([blob], name, { type: 'image/png' }))
+      .catch(e => {
+        pending.current = null;
+        throw e;
+      });
+    return pending.current;
+  }, [n, data.year, name]);
+
+  useEffect(() => {
+    if (enabled) load().catch(() => undefined);
+  }, [enabled, load]);
+
+  const canShareFiles = useMemo(() => {
+    try {
+      return !!navigator.canShare?.({ files: [new File([''], 'x.png', { type: 'image/png' })] });
+    } catch {
+      return false;
+    }
+  }, []);
+
+  /** Shares or saves the picture; false when the person closed the share sheet. */
+  const share = async (): Promise<boolean> => {
+    const file = await load();
+    if (canShareFiles && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return true;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return false;
+        // NotAllowedError: the tap went stale while the picture loaded. Saving still works.
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return true;
+  };
+
+  return { canShareFiles, share };
 }
 
 /** Scales the 1080×1920 canvas to fit the screen; `children` sit on top of it, unscaled. */
