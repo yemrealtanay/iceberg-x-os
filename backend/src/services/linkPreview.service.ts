@@ -11,6 +11,7 @@ import fs from 'fs';
 import prisma from './prisma';
 import { APP_URL } from '../config/env';
 import { parseCubeNumber } from '../utils/http';
+import { wrappedYearRange } from './wrapped.service';
 
 let template: { path: string; mtime: number; html: string } | null = null;
 
@@ -36,11 +37,27 @@ function setMeta(html: string, attr: 'property' | 'name', key: string, value: st
   return html.replace(pattern, `$1${escapeHtml(value)}$2`);
 }
 
-function withPreview(html: string, p: { title: string; description: string; url: string; noindex?: boolean }): string {
+interface Preview {
+  title: string;
+  description: string;
+  url: string;
+  /** A picture of this page's own; without one the site's generic cover stays. */
+  image?: { url: string; alt: string };
+  noindex?: boolean;
+}
+
+function withPreview(html: string, p: Preview): string {
   let out = html.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(p.title)}</title>`);
   for (const [key, value] of [['url', p.url], ['title', p.title], ['description', p.description]]) {
     out = setMeta(out, 'property', `og:${key}`, value!);
     out = setMeta(out, 'name', `twitter:${key}`, value!);
+  }
+  if (p.image) {
+    out = setMeta(out, 'property', 'og:image', p.image.url);
+    out = setMeta(out, 'property', 'og:image:type', 'image/png');
+    out = setMeta(out, 'property', 'og:image:alt', p.image.alt);
+    out = setMeta(out, 'name', 'twitter:image', p.image.url);
+    out = setMeta(out, 'name', 'twitter:image:alt', p.image.alt);
   }
   return p.noindex ? out.replace('<head>', '<head>\n    <meta name="robots" content="noindex" />') : out;
 }
@@ -73,11 +90,15 @@ export async function profilePreviewHtml(indexPath: string, rawCubeNumber: strin
 export async function wrappedPreviewHtml(indexPath: string, rawCubeNumber: string): Promise<string | null> {
   const cube = await loadCube(indexPath, rawCubeNumber);
   if (!cube || cube.wrappedHidden) return null;
-  const year = new Date().getUTCFullYear();
+  const year = wrappedYearRange().last;
   return withPreview(cube.html, {
     title: `${cube.name}'s ${year} at Iceberg X`,
     description: `Cube #${cube.cubeNumber}: missions, demo days, badges and the people they built with. Tap to watch their year.`,
     url: `${APP_URL}/x/${cube.cubeNumber}/wrapped`,
+    image: {
+      url: `${APP_URL}/api/wrapped/${cube.cubeNumber}/og.png?year=${year}`,
+      alt: `${cube.name}'s ${year} Wrapped at Iceberg X, with a few of their numbers.`,
+    },
     noindex: true,
   });
 }
