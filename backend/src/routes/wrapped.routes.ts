@@ -11,7 +11,7 @@ import { requireAuth, AuthenticatedRequest } from '../middlewares/auth.middlewar
 import { rateLimit } from '../middlewares/rateLimit.middleware';
 import { badRequest, forbidden, notFound, parseCubeNumber, sendError } from '../utils/http';
 import { buildCubeWrapped, MIN_CARDS, wrappedYearRange } from '../services/wrapped.service';
-import { cachedOgImage, renderOgImage } from '../services/wrappedOgImage.service';
+import { cachedWrappedImage, renderWrappedImage, type WrappedImageFormat } from '../services/wrappedImage.service';
 
 const router = Router();
 
@@ -67,34 +67,44 @@ router.get('/wrapped/:cubeNumber', wrappedRateLimit, async (req, res) => {
 });
 
 /**
- * The picture link previews show (og:image on /x/:cubeNumber/wrapped). A hidden
- * Wrapped has none; one still being written gets the site's generic cover.
+ * The Wrapped's pictures. og.png is what link previews show (og:image on
+ * /x/:cubeNumber/wrapped); story.png is the 1080×1920 one the last slide saves
+ * or shares for Instagram and other stories. A hidden Wrapped has neither; one
+ * still being written gets the site's generic cover.
  */
-router.get('/wrapped/:cubeNumber/og.png', ogImageRateLimit, async (req, res) => {
-  try {
-    const cubeNumber = parseCubeNumber(req.params.cubeNumber);
-    if (!cubeNumber) throw notFound('Wrapped not found');
-    const year = parseYear(req.query.year);
+const IMAGES: { path: string; format: WrappedImageFormat; limit: typeof ogImageRateLimit }[] = [
+  { path: '/wrapped/:cubeNumber/og.png', format: 'og', limit: ogImageRateLimit },
+  { path: '/wrapped/:cubeNumber/story.png', format: 'story', limit: wrappedRateLimit },
+];
 
-    const profile = await prisma.cubeProfile.findUnique({ where: { cube_number: cubeNumber }, select: { wrapped_hidden: true } });
-    if (!profile || profile.wrapped_hidden) throw notFound('Wrapped not found');
+for (const { path, format, limit } of IMAGES) {
+  router.get(path, limit, async (req, res) => {
+    try {
+      const cubeNumber = parseCubeNumber(req.params.cubeNumber);
+      if (!cubeNumber) throw notFound('Wrapped not found');
+      const year = parseYear(req.query.year);
 
-    let png = cachedOgImage(cubeNumber, year);
-    if (!png) {
-      const wrapped = await buildCubeWrapped(cubeNumber, year);
-      if (!wrapped) throw notFound('Wrapped not found');
-      if (wrapped.cards.length < MIN_CARDS) return res.redirect(302, '/images/brand/og-cover.jpg');
-      png = await renderOgImage(wrapped);
+      const profile = await prisma.cubeProfile.findUnique({ where: { cube_number: cubeNumber }, select: { wrapped_hidden: true } });
+      if (!profile || profile.wrapped_hidden) throw notFound('Wrapped not found');
+
+      let png = cachedWrappedImage(format, cubeNumber, year);
+      if (!png) {
+        const wrapped = await buildCubeWrapped(cubeNumber, year);
+        if (!wrapped) throw notFound('Wrapped not found');
+        if (wrapped.cards.length < MIN_CARDS) return res.redirect(302, '/images/brand/og-cover.jpg');
+        png = await renderWrappedImage(wrapped, format);
+      }
+
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('X-Robots-Tag', 'noindex');
+      if (format === 'story') res.setHeader('Content-Disposition', `inline; filename="iceberg-x-wrapped-${year}-cube-${cubeNumber}.png"`);
+      return res.send(png);
+    } catch (error) {
+      return sendError(res, error);
     }
-
-    res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.setHeader('X-Robots-Tag', 'noindex');
-    return res.send(png);
-  } catch (error) {
-    return sendError(res, error);
-  }
-});
+  });
+}
 
 router.patch('/wrapped/:cubeNumber/visibility', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
