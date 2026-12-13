@@ -45,6 +45,7 @@ function editorHarness(initial, options = {}) {
     const mod = { exports: {} };
     vm.runInNewContext(code, { module: mod, exports: mod.exports, Map, Set, URL, setTimeout: callback => callback(), require: id => {
       if (id === 'react') return react;
+      if (id === './PhotoGallery') return { ForumPhotos: 'ForumPhotos' };
       if (id === 'react-markdown') return 'Markdown';
       if (id === 'lucide-react') return new Proxy({}, { get: (_, key) => key });
       if (id === './MentionTextarea') return { MentionTextarea: 'MentionTextarea' };
@@ -68,6 +69,14 @@ function editorHarness(initial, options = {}) {
   return { get value() { return stored; }, field,
     click(label) { const node = nodes.find(n => n.type === 'button' && (n.props['aria-label'] === label || n.children.some(c => c?.type === 'span' && c.children.includes(label)))); assert.ok(node, label); node.props.onClick(); render(); },
     fill(label, value) { const node = nodes.find(n => n.type === 'input' && n.props['aria-label'] === label); assert.ok(node, label); node.props.onChange({ target: { value } }); render(); },
+    alertText() { return nodes.find(n => n.props.role === 'alert')?.children.join('') || ''; },
+    async attach(files) {
+      const picker = nodes.find(n => n.type === 'input' && n.props.type === 'file');
+      assert.equal(picker.props.multiple, true);
+      picker.props.onChange({ target: { files } });
+      await new Promise(resolve => setImmediate(resolve));
+      render();
+    },
     has(type) { return nodes.some(n => n.type === type); }, hasAlert() { return nodes.some(n => n.props.role === 'alert'); },
   };
 }
@@ -215,7 +224,42 @@ test('forum CSS cannot style portal Markdown or controls outside the forum', () 
 const imagesSource = 'const api = {}; const getAssetUrl = value => "https://cdn.example" + value;\n' +
   readFileSync(new URL('../src/utils/forumImages.tsx', import.meta.url), 'utf8').replace(/^import\s+.*$/gm, '');
 const imagesJs = ts.transpileModule(imagesSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React } }).outputText;
-const { splitImages, joinImages, firstForumImage } = await import('data:text/javascript;base64,' + Buffer.from('const React = { createElement: () => null };\n' + imagesJs).toString('base64'));
+const { splitImages, joinImages, firstForumImage, forumGallery } = await import('data:text/javascript;base64,' + Buffer.from('const React = { createElement: () => null };\n' + imagesJs).toString('base64'));
+
+test('multi-select keeps existing attachments and appends new photos in picker order', async () => {
+  const photos = [1, 2, 3].map(n => '![photo ' + n + '](/uploads/forum/' + String(n).repeat(36) + '.jpg)');
+  const editor = editorHarness(joinImages('Caption', photos.slice(0, 1)), { onUploadImage: async file => file.markdown });
+  await editor.attach(photos.slice(1).map(markdown => ({ markdown })));
+  assert.equal(editor.value, joinImages('Caption', photos));
+  editor.click('Preview');
+  assert.ok(editor.has('ForumPhotos'));
+});
+
+test('a failed image does not interrupt the batch and the editor names the failed file', async () => {
+  const path = '/uploads/forum/11111111-1111-1111-1111-111111111111.png';
+  const editor = editorHarness('Caption', { onUploadImage: async file => {
+    if (file.name === 'bad.png') throw new Error('Upload failed');
+    return '![' + file.name + '](' + path + ')';
+  } });
+  await editor.attach(['one.png', 'bad.png', 'three.png'].map(name => ({ name })));
+  assert.deepEqual(forumGallery(editor.value).photos.map(p => p.alt), ['one.png', 'three.png']);
+  assert.match(editor.alertText(), /bad\.png/);
+});
+
+test('oversize selections are rejected before any upload, including previously attached images', async () => {
+  const photo = '![test](/uploads/forum/11111111-1111-1111-1111-111111111111.png)';
+  let calls = 0;
+  const editor = editorHarness(joinImages('Hi', [photo]), { onUploadImage: async () => { calls++; return photo; } });
+  await editor.attach(Array(50).fill({ name: 'file.png' }));
+  assert.equal(calls, 0);
+  assert.match(editor.alertText(), /9 slots left/);
+  await editor.attach(Array(9).fill({ name: 'file.png' }));
+  assert.equal(calls, 9);
+  assert.equal(splitImages(editor.value).images.length, 10);
+  await editor.attach([{ name: 'extra.png' }]);
+  assert.equal(calls, 9);
+  assert.match(editor.alertText(), /0 slots left/);
+});
 
 test('attached images stay out of the typed text and round-trip exactly', () => {
   const a = '![shot](/uploads/forum/11111111-1111-1111-1111-111111111111.png)';
@@ -229,6 +273,11 @@ test('attached images stay out of the typed text and round-trip exactly', () => 
   assert.deepEqual(splitImages(`Before ${a} after`).images, []);
   assert.equal(firstForumImage(`x ![bad](https://tracker.example/p.png) ${b}`).src, 'https://cdn.example/uploads/forum/22222222-2222-2222-2222-222222222222.jpg');
   assert.equal(firstForumImage('no images'), null);
+  assert.equal(forumGallery(joinImages('Single', [a])), null);
+  assert.equal(forumGallery(joinImages('Private', [a, '![bad](https://tracker.example/p.png)'])), null);
+  const gallery = forumGallery(joinImages('Before ' + b + ' after', [b, a]));
+  assert.equal(gallery.text, 'Before ' + b + ' after');
+  assert.deepEqual(gallery.photos.map(photo => photo.alt), ['two', 'shot']);
 });
 
 test('image-only drafts render the real Markdown preview', () => {

@@ -18,6 +18,7 @@
     "db:forum:plan": "node scripts/forum-migrate.cjs --plan",
     "db:forum:migrate": "node scripts/forum-migrate.cjs --apply",
     "db:forum:init": "node scripts/forum-migrate.cjs --init-empty",
+    "db:forum:demo": "node scripts/forum-rooms-demo.cjs",
     "db:forum:encrypt-chat": "node scripts/forum-encrypt-chat.cjs"
   },
   "prisma": {
@@ -34,7 +35,8 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.3.0",
     "openai": "^4.28.0",
-    "satori": "^0.64.3"
+    "satori": "^0.64.3",
+    "web-push": "3.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -43,6 +45,7 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/multer": "^2.2.0",
     "@types/node": "^20.11.24",
+    "@types/web-push": "3.6.4",
     "prisma": "^5.10.2",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",

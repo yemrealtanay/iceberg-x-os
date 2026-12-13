@@ -3,6 +3,10 @@ import type { ExtraProps } from 'react-markdown';
 import { api } from './api';
 import { getAssetUrl } from './assets';
 
+export const MAX_FORUM_IMAGES = 10;
+export const countForumImages = (body: string) =>
+  body.match(/!\[[^\]\n]*\]\(\s*<?\/uploads\/forum\/[0-9a-f-]{36}\.(?:png|jpg|webp|gif)\b/g)?.length ?? 0;
+
 export const FORUM_IMAGE_TYPES = 'image/png,image/jpeg,image/webp,image/gif';
 export const FORUM_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -43,6 +47,16 @@ export const joinImages = (text: string, images: string[]) => images.length ? `$
 export function imageParts(markdown: string): { src: string; alt: string } | null {
   const match = /^!\[([^\]\n]*)\]\(([^)\s]*)\)$/.exec(markdown);
   return match ? { alt: match[1], src: match[2] } : null;
+}
+
+/** Group only the trailing attachment block. Leave inline Markdown and code in place. */
+export function forumGallery(body: string) {
+  const { text, images } = splitImages(body);
+  const photos = images.flatMap(markdown => {
+    const part = imageParts(markdown);
+    return part && isForumImage(part.src) ? [{ ...part, src: getAssetUrl(part.src) || part.src }] : [];
+  });
+  return photos.length > 1 ? { text, photos } : null;
 }
 
 /** The first portal-uploaded image in a body, for feed cards. */
