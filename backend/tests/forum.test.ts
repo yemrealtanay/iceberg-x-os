@@ -4,9 +4,15 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../src/services/prisma';
 import router from '../src/routes/forum.routes';
-import { assertForumAuthor, assertForumCategory, forumPage, forumText } from '../src/services/forumPolicy';
-import { changeForumReply, changeForumTopic, createForumReply, reportForumPost, listForumTopics, moderateForumTopic, readForumTopic } from '../src/services/forum.service';
+import { assertForumImageLimit, assertForumAuthor, assertForumCategory, forumPage, forumText } from '../src/services/forumPolicy';
+import { createForumTopic, changeForumReply, changeForumTopic, createForumReply, reportForumPost, listForumTopics, moderateForumTopic, readForumTopic } from '../src/services/forum.service';
 import { HttpError } from '../src/utils/http';
+
+// Forum write unit tests isolate the post-commit quest refresh from a real database.
+const missionRoomFindMany = prisma.forumChatRoom.findMany;
+const cubeQuestFindMany = prisma.cubeQuest.findMany;
+test.before(() => { prisma.forumChatRoom.findMany = (async () => []) as any; prisma.cubeQuest.findMany = (async () => []) as any; });
+test.after(() => { prisma.forumChatRoom.findMany = missionRoomFindMany; prisma.cubeQuest.findMany = cubeQuestFindMany; });
 
 const cube = { id: 'cube-a', role: 'CUBE' as const };
 const staff = { id: 'mentor-a', role: 'MENTOR' as const };
@@ -17,6 +23,16 @@ test('forum validation rejects objects, blank/oversized posts and unbounded pagi
   assert.equal(forumText('  normal message  ', 'Mesaj', 1, 100), 'normal message');
   for (const value of ['0', '-1', '1.2', '1e2', '100000', [], {}]) assert.throws(() => forumPage(value), isStatus(400));
   assert.equal(forumPage(undefined), 1);
+});
+
+test('topics and replies accept ten photos, reject excess and preserve legacy edits', async () => {
+  const photo = '![test](/uploads/forum/11111111-1111-1111-1111-111111111111.png)\n';
+  const body = photo.repeat(11);
+  assert.doesNotThrow(() => assertForumImageLimit(photo.repeat(10)));
+  assert.doesNotThrow(() => assertForumImageLimit('Updated caption\n' + body, body));
+  assert.throws(() => assertForumImageLimit(body + photo, body), isStatus(400));
+  await assert.rejects(createForumTopic(cube, { title: 'Test', category_id: 'help', body }), isStatus(400));
+  await assert.rejects(createForumReply(cube, 'topic', { body }), isStatus(400));
 });
 
 test('announcements require staff; even staff cannot rewrite someone else’s words', () => {
@@ -56,9 +72,10 @@ test('soft-deleting a reply auto-resolves open reports and recomputes topic last
   const original = prisma.$transaction;
   const topicCreated = new Date('2026-11-01T10:00:00Z');
   const prevReplyCreated = new Date('2026-11-02T12:00:00Z');
-  let topicUpdate: any, reportUpdate: any;
+  let topicUpdate: any, reportUpdate: any, notificationDelete: any;
   const tx = {
     $queryRaw: async () => [],
+    notification: { deleteMany: async (args: any) => { notificationDelete = args; return { count: 1 }; } },
     forumReply: {
       findFirst: async (args: any) => args.where.id
         ? ({ id: 'reply-2', author_id: cube.id })
@@ -81,6 +98,7 @@ test('soft-deleting a reply auto-resolves open reports and recomputes topic last
     assert.equal(reportUpdate.data.resolved_by_id, cube.id);
     assert.equal(topicUpdate.data.accepted_reply_id, null);
     assert.equal(topicUpdate.data.last_activity_at, prevReplyCreated);
+    assert.deepEqual(notificationDelete.where, { forum_target: { is: { reply_id: 'reply-2' } } });
   } finally { prisma.$transaction = original; }
 });
 
@@ -101,21 +119,45 @@ test('reply and activity update share a transaction; notifications exclude self 
   const original = prisma.$transaction;
   let recipientQuery: any, notification: any, activity: any, stateUpsert: any;
   const created = new Date();
-  const tx = { $queryRaw: async () => [], forumTopic: { findFirst: async () => ({ title: 'Topic', locked: false }), update: async (args: any) => { activity = args; } },
+  const tx = { $queryRaw: async () => [], forumTopic: { findFirst: async () => ({ title: 'Topic', locked: false }), findUnique: async () => ({ visibility: 'PUBLIC', audience_room_id: null }), update: async (args: any) => { activity = args; } },
     forumReply: { create: async () => ({ id: 'reply', created_at: created }) },
     forumTopicState: { findMany: async () => [{ user_id: 'other' }], upsert: async (args: any) => { stateUpsert = args; return {}; } },
-    user: { findMany: async (args: any) => { recipientQuery = args; return [{ id: 'other' }]; } },
+    user: { findMany: async (args: any) => { recipientQuery = args; return [{ id: 'other' }]; }, findUnique: async () => ({ name: 'Yunus Altanay' }) },
     notification: { create: async (args: any) => { notification = args; } } };
   prisma.$transaction = (async (fn: any) => fn(tx)) as typeof original;
   try {
     await createForumReply(cube, 'topic', { body: 'Helpful reply' });
+    assert.equal(notification.data.message, 'Yunus Altanay commented on “Topic”: “Helpful reply”');
     assert.equal(activity.data.last_activity_at, created);
     assert.equal(stateUpsert.update.read_at, created);
     assert.equal(stateUpsert.create.read_at, created);
-    assert.equal(recipientQuery.where.AND[1].id.not, cube.id);
+    assert.deepEqual(recipientQuery.where.AND[1], {}); // a public post may reach anyone
+    assert.equal(recipientQuery.where.AND[2].id.not, cube.id);
     assert.deepEqual(recipientQuery.where.AND[0].OR[1].cube_profile.is.current_level.notIn, ['Alumni', 'Former_Cube']);
     assert.equal(notification.data.user_id, 'other');
     assert.equal(notification.data.forum_target.create.reply_id, 'reply');
+  } finally { prisma.$transaction = original; }
+});
+
+test('a reply to a reply joins the top-level thread and tells the person replied to what was said', async () => {
+  const original = prisma.$transaction;
+  let createdReply: any;
+  const notifications: any[] = [];
+  const created = new Date();
+  const tx = { $queryRaw: async () => [], forumTopic: { findFirst: async () => ({ id: 'topic', title: 'Topic', locked: false, author_id: null }), findUnique: async () => ({ visibility: 'PUBLIC', audience_room_id: null }), update: async () => ({}) },
+    forumReply: { findFirst: async (args: any) => args.where.id === 'child' ? { id: 'child', parent_id: 'root', author_id: 'medine' } : null,
+      create: async (args: any) => { createdReply = args; return { id: 'reply', created_at: created }; } },
+    forumTopicState: { findMany: async () => [], upsert: async () => ({}) },
+    user: { findMany: async () => [{ id: 'medine', cube_profile: null }], findUnique: async () => ({ name: 'Yunus Altanay' }) },
+    notification: { create: async (args: any) => { notifications.push(args); } } };
+  prisma.$transaction = (async (fn: any) => fn(tx)) as typeof original;
+  try {
+    await createForumReply(cube, 'topic', { body: '[@Medine Kaynak](@cube-018) ne o', parent_id: 'child' });
+    assert.equal(createdReply.data.parent_id, 'root');
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].data.user_id, 'medine');
+    assert.equal(notifications[0].data.message, 'Yunus Altanay replied to your comment in “Topic”: “ne o”');
+    await assert.rejects(createForumReply(cube, 'topic', { body: 'Hello', parent_id: 'gone' }), isStatus(404));
   } finally { prisma.$transaction = original; }
 });
 
@@ -158,9 +200,10 @@ test('reading a topic never takes the row lock that writers wait on', async () =
   let locks = 0;
   const tx = {
     $queryRaw: async () => { locks++; return []; },
-    forumTopic: { findFirst: async () => ({ id: 'topic', accepted_reply_id: null, last_activity_at: new Date(), author: null, context: null }) },
+    forumTopic: { findFirst: async () => ({ id: 'topic', accepted_reply_id: null, last_activity_at: new Date(), author: null, context: null, reposts: [], poll: null }) },
     forumReply: { count: async () => 0, findMany: async () => [], findFirst: async () => null },
     forumTopicState: { upsert: async () => ({}) },
+    forumTopicRepost: { findMany: async () => [] },
   };
   prisma.$transaction = (async (fn: any) => fn(tx)) as typeof original;
   try {

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { FORUM_ENABLED } from './config/features';
+import { FORUM_ENABLED, SCORING_V2_ENABLED } from './config/features';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { RouteGuard } from './components/RouteGuard';
@@ -21,6 +21,10 @@ import { Badges } from './pages/Badges';
 import { CubeVault } from './pages/CubeVault';
 import { DemoDays } from './pages/DemoDays';
 import { AdminUsers } from './pages/AdminUsers';
+import { AdminDisciplines } from './pages/AdminDisciplines';
+import { AdminRubrics } from './pages/AdminRubrics';
+import { AdminScoring } from './pages/AdminScoring';
+import { AdminOps } from './pages/AdminOps';
 import { AdminApplications } from './pages/AdminApplications';
 import { Recruitment } from './pages/Recruitment';
 import { CaseForm } from './pages/CaseForm';
@@ -43,6 +47,7 @@ import { AdminNda } from './pages/AdminNda';
 import { Fundamentals } from './pages/Fundamentals';
 
 import { PublicProfile } from './pages/PublicProfile';
+import { CubeWrapped } from './pages/wrapped/CubeWrapped';
 import { Radar } from './pages/Radar';
 import { MVCubes } from './pages/MVCubes';
 import { HallOfFame } from './pages/HallOfFame';
@@ -66,6 +71,7 @@ function App() {
 
           {/* Public Shareable Cube / Alumni Profile Route */}
           <Route path="/x/:cubeNumber" element={<PublicProfile />} />
+          <Route path="/x/:cubeNumber/wrapped" element={<CubeWrapped />} />
 
           {/* Standalone Certificate & PDF Print Routes (Zero Layout / Standalone Document) */}
           <Route path="/offboarding/certificate/:cubeId" element={<Certificate />} />
@@ -235,6 +241,46 @@ function App() {
               element={
                 <RouteGuard allowedRoles={['ADMIN', 'MENTOR']}>
                   <DemoDays />
+                </RouteGuard>
+              }
+            />
+
+            {SCORING_V2_ENABLED && (
+              <Route
+                path="admin/disciplines"
+                element={
+                  <RouteGuard allowedRoles={['ADMIN']}>
+                    <AdminDisciplines />
+                  </RouteGuard>
+                }
+              />
+            )}
+            {SCORING_V2_ENABLED && (
+              <Route
+                path="admin/rubrics"
+                element={
+                  <RouteGuard allowedRoles={['ADMIN']}>
+                    <AdminRubrics />
+                  </RouteGuard>
+                }
+              />
+            )}
+            {SCORING_V2_ENABLED && (
+              <Route
+                path="admin/scoring"
+                element={
+                  <RouteGuard allowedRoles={['ADMIN']}>
+                    <AdminScoring />
+                  </RouteGuard>
+                }
+              />
+            )}
+            {/* Admin operations: reached by URL only, never linked from the menu. */}
+            <Route
+              path="admin/ops"
+              element={
+                <RouteGuard allowedRoles={['ADMIN']}>
+                  <AdminOps />
                 </RouteGuard>
               }
             />
